@@ -5,6 +5,7 @@ const today = () => local(new Date()).slice(0,10)+'T00:00';
 const periodOf = start => `${start.slice(0,4)}-H${Number(start.slice(5,7)) <= 6 ? 1 : 2}`;
 const format = value => value.replace('T',' ').replace(' 00:00','');
 let data = {tasks:[],config:{tags:[],statuses:[]}}, current = periodOf(today()), editing = null, after = null, confirmed = null, view = 'tasks', pending = false;
+let statsKind = 'week', statsAnchor = today().slice(0,10);
 async function api(payload) {
   const response = await fetch('/api/tasks', payload ? {method:'POST',headers:{'Content-Type':'application/json','X-Task-App':'1'},body:JSON.stringify({...payload,revision:data.revision})} : {});
   const result = await response.json();
@@ -20,8 +21,10 @@ function render() {
   for(let y=year-2;y<=year+2;y++) for(let h=1;h<=2;h++) periods.add(`${y}-H${h}`);
   $('period').innerHTML=[...periods].sort().map(p=>`<option value="${p}" ${p===current?'selected':''}>${p.slice(0,4)} 年${p.endsWith('1')?'上':'下'}半年</option>`).join('');
   $('range').textContent=half===1?'01.01 — 06.30':'07.01 — 12.31';
-  const tasks=data.tasks.filter(t=>periodOf(t.start)===current), done=tasks.filter(t=>t.status==='已完成').length, effort=tasks.reduce((n,t)=>n+t.effort,0);
-  $('metrics').innerHTML=[['任务总数',tasks.length,'项','这半年的所有任务','▦'],['已完成',done,'项','每一步进展都值得记录','✓'],['累计工作量',Number(effort.toFixed(2)),'人天','按任务计划工作量累计','◷'],['完成率',tasks.length?Math.round(done/tasks.length*100):0,'%','持续推进，有条不紊','↗']].map(([title,value,unit,note,icon])=>`<div class="metric"><span class="caption">${title}</span><span class="metric-icon">${icon}</span><div class="value">${value}<small>${unit}</small></div><div class="detail">${note}</div></div>`).join('');
+  const tasks=data.tasks.filter(t=>periodOf(t.start)===current);
+  const summary=TaskReports.summarize(data.tasks,statsKind,statsAnchor);
+  const metricTasks=view==='stats'?summary.tasks:tasks, done=metricTasks.filter(t=>t.status==='已完成').length, effort=metricTasks.reduce((n,t)=>n+t.effort,0);
+  $('metrics').innerHTML=[['任务总数',metricTasks.length,'项',view==='stats'?'所选统计周期的任务':'这半年的所有任务','▦'],['已完成',done,'项','每一步进展都值得记录','✓'],['累计工作量',Number(effort.toFixed(2)),'人天','按任务计划工作量累计','◷'],['完成率',metricTasks.length?Math.round(done/metricTasks.length*100):0,'%','持续推进，有条不紊','↗']].map(([title,value,unit,note,icon])=>`<div class="metric"><span class="caption">${title}</span><span class="metric-icon">${icon}</span><div class="value">${value}<small>${unit}</small></div><div class="detail">${note}</div></div>`).join('');
   const tag=$('tagFilter').value,status=$('statusFilter').value;
   $('tagFilter').innerHTML=options(data.config.tags,tag,'全部标签'); $('statusFilter').innerHTML=options(data.config.statuses,status,'全部状态');
   const search=$('search').value.toLowerCase();
@@ -32,12 +35,11 @@ function render() {
     html+=`<article class="task-row"><div class="task-mark ${t.status==='已完成'?'done':''}">${t.status==='已完成'?'✓':''}</div><div class="task-body"><button class="task-title" data-edit="${t.id}">${esc(t.description)}</button><div class="task-meta">${t.tags.map(tag=>`<span class="chip ${tag.toUpperCase()==='BUG'?'bug':''}">${esc(tag)}</span>`).join('')}<span class="date-info">${format(t.start)} → ${format(t.end)} · ${t.effort} 人天</span></div>${t.notes?`<p class="notes">${esc(t.notes)}</p>`:''}</div><span class="status ${t.status==='已完成'?'done':t.status==='进行中'?'progress':''}">${esc(t.status)}</span><button class="row-edit" data-edit="${t.id}">编辑</button></article><div class="insert"><button data-after="${t.id}">＋ 插入任务</button></div>`;
   });
   $('taskView').innerHTML=html||`<div class="empty"><div class="empty-icon">▤</div><p>${tasks.length?'没有符合筛选条件的任务':'这个半年，留给新的计划'}</p><button class="secondary" data-new>＋ 记录第一项任务</button></div>`;
-  const counts=new Map();
-  tasks.forEach(t=>(t.tags.length?t.tags:['未分类']).forEach(tag=>{const v=counts.get(tag)||{total:0,done:0,effort:0};v.total++;v.done+=t.status==='已完成'?1:0;v.effort+=t.effort;counts.set(tag,v);}));
-  $('statsView').innerHTML=`<table class="stats-table"><thead><tr><th>标签</th><th>任务数</th><th>已完成</th><th>人天</th><th>完成率</th></tr></thead><tbody>${[...counts].sort((a,b)=>b[1].total-a[1].total).map(([tag,v])=>`<tr><td><span class="chip">${esc(tag)}</span></td><td>${v.total}</td><td>${v.done}</td><td>${Number(v.effort.toFixed(2))}</td><td>${Math.round(v.done/v.total*100)}%<div class="bar"><i style="width:${v.done/v.total*100}%"></i></div></td></tr>`).join('')}</tbody></table>${counts.size?'':'<p class="empty">暂无统计数据，先添加一项任务吧。</p>'}<p class="stats-note">统计当前半年的全部任务，按开始日期归档。“已完成”表示修复 / 完成数量；多标签任务在各标签下分别计数。</p>`;
+  const counts=summary.tags;
+  $('statsView').innerHTML=renderReport(summary,statsKind,statsAnchor,esc);
   setView(view);
 }
-function setView(next) {view=next; $('taskView').hidden=view!=='tasks';$('statsView').hidden=view!=='stats';['tabTasks','navTasks'].forEach(id=>$(id).classList.toggle(id.startsWith('tab')?'selected':'active',view==='tasks'));['tabStats','navStats'].forEach(id=>$(id).classList.toggle(id.startsWith('tab')?'selected':'active',view==='stats'));}
+function setView(next) {view=next; document.querySelector('.period-bar').hidden=view==='stats';document.querySelector('.toolbar').hidden=view==='stats';$('taskView').hidden=view!=='tasks';$('statsView').hidden=view!=='stats';['tabTasks','navTasks'].forEach(id=>$(id).classList.toggle(id.startsWith('tab')?'selected':'active',view==='tasks'));['tabStats','navStats'].forEach(id=>$(id).classList.toggle(id.startsWith('tab')?'selected':'active',view==='stats'));}
 function openEditor(id=null, anchor=null){
   editing=id;after=anchor;confirmed=null; const t=data.tasks.find(t=>t.id===id);
   $('taskForm').reset();$('editorTitle').textContent=t?'编辑任务':'新增任务';
@@ -63,5 +65,20 @@ for(const id of ['search','tagFilter','statusFilter']) $(id).addEventListener(id
 $('period').onchange=()=>{current=$('period').value;render();};
 function shiftPeriod(n){let y=Number(current.slice(0,4)),h=Number(current.slice(-1))+n;if(h===0){h=2;y--;}if(h===3){h=1;y++;}current=`${y}-H${h}`;render();}
 $('prevPeriod').onclick=()=>shiftPeriod(-1);$('nextPeriod').onclick=()=>shiftPeriod(1);
-for(const id of ['navTasks','tabTasks']) $(id).onclick=()=>setView('tasks');for(const id of ['navStats','tabStats']) $(id).onclick=()=>setView('stats');
+for(const id of ['navTasks','tabTasks']) $(id).onclick=()=>{view='tasks';render();};for(const id of ['navStats','tabStats']) $(id).onclick=()=>{view='stats';render();};
+$('statsView').onchange=e=>{if(e.target.id==='statsAnchor' && e.target.value){statsAnchor=e.target.value;render();}};
+$('statsView').onclick=async e=>{
+  const button=e.target.closest('button');if(!button)return;
+  if(button.dataset.kind){statsKind=button.dataset.kind;render();}
+  else if(button.dataset.shift){statsAnchor=TaskReports.shift(statsKind,statsAnchor,Number(button.dataset.shift));render();}
+  else if(button.hasAttribute('data-current')){statsAnchor=today().slice(0,10);render();}
+  else if(button.hasAttribute('data-refresh')){load();}
+  else if(button.hasAttribute('data-copy')){
+    try{await navigator.clipboard.writeText($('reportText').value);toast('报告已复制');}
+    catch(error){$('reportText').focus();$('reportText').select();toast('已选中报告，请按 Ctrl+C 或 Command+C 复制');}
+  } else if(button.hasAttribute('data-download')){
+    const r=TaskReports.range(statsKind,statsAnchor),url=URL.createObjectURL(new Blob([$ ('reportText').value],{type:'text/markdown;charset=utf-8'}));
+    const link=document.createElement('a');link.href=url;link.download=`${r.title}-${r.start}.md`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+};
 load();
