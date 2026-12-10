@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+data/*.tmp
+data/backups/
+data/*.xlsx
+data/~$*
