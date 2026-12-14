@@ -147,7 +147,7 @@ class Store:
                 backup = self.path.parent / 'backups'
                 backup.mkdir(exist_ok=True)
                 shutil.copy2(self.path, backup / (datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.xlsx'))
-                for file in sorted(backup.glob('*.xlsx'))[:-20]:
+                for file in sorted(p for p in backup.glob('*.xlsx') if not p.name.startswith('manual-'))[:-20]:
                     file.unlink()
             os.replace(temp, self.path)
         finally:
@@ -196,6 +196,42 @@ def create_app(path=None):
         from io import BytesIO
         with store.lock:
             return send_file(BytesIO(store.path.read_bytes()), download_name='tasks.xlsx', as_attachment=True)
+
+    @app.get('/api/backups')
+    def list_backups():
+        with store.lock:
+            directory = store.path.parent / 'backups'
+            return jsonify(backups=[dict(name=p.name, size=p.stat().st_size,
+                                         created=datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec='seconds'),
+                                         manual=p.name.startswith('manual-'))
+                                    for p in sorted(directory.glob('*.xlsx'), reverse=True) if not p.is_symlink()])
+
+    @app.post('/api/backups')
+    def create_backup():
+        if request.headers.get('X-Task-App') != '1':
+            return jsonify(error='非法请求'), 403
+        with store.lock:
+            directory = store.path.parent / 'backups'
+            directory.mkdir(exist_ok=True)
+            name = 'manual-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.xlsx'
+            shutil.copy2(store.path, directory / name)
+            os.utime(directory / name, None)
+            return jsonify(name=name), 201
+
+    @app.route('/api/backups/<name>', methods=['GET', 'DELETE'])
+    def backup_file(name):
+        with store.lock:
+            directory = store.path.parent / 'backups'
+            file = directory / name
+            if Path(name).name != name or '/' in name or '\\' in name or file.suffix != '.xlsx' or file.is_symlink() or not file.is_file():
+                return jsonify(error='备份不存在'), 404
+            if request.method == 'DELETE':
+                if request.headers.get('X-Task-App') != '1':
+                    return jsonify(error='非法请求'), 403
+                file.unlink()
+                return jsonify(deleted=name)
+            from io import BytesIO
+            return send_file(BytesIO(file.read_bytes()), download_name=name, as_attachment=True)
 
     @app.errorhandler(ValueError)
     @app.errorhandler(KeyError)

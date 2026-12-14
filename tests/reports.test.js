@@ -35,11 +35,62 @@ test('OKR draft uses recorded evidence and explicit placeholders; empty reports 
   const empty=R.summarize([],'year','2026-12-10');
   assert.match(R.report(empty,'year'),/完成率 0%/);
 });
+test('daily category totals count statuses, multiple tags and uncategorized tasks',()=>{
+  const result=R.tagSummary([
+    {tags:['BUG','现网问题'],status:'已完成',effort:1},
+    {tags:['BUG'],status:'进行中',effort:.5},
+    {tags:[],status:'未开始',effort:1},
+    {tags:['测试'],status:'已暂停',effort:1}
+  ]);
+  assert.deepEqual(result.find(c=>c.tag==='BUG'),{tag:'BUG',total:2,done:1,effort:1.5});
+  assert.equal(result.find(c=>c.tag==='现网问题').done,1);
+  assert.equal(result.find(c=>c.tag==='未分类').total,1);
+  assert.equal(result.find(c=>c.tag==='测试').done,0);
+  assert.deepEqual(R.tagSummary([]),[]);
+});
+test('checkbox saves completion, refreshes counts, and rolls back failed saves',async()=>{
+  const elements=new Map();
+  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id);};
+  let stored=[{...tasks[2],id:'daily-task'}],revision='initial',fail=false,lastPayload;
+  const context=vm.createContext({console,Date,Map,Set,Number,String,JSON,TaskReports:R,
+    setTimeout:()=>0,clearTimeout(){},
+    document:{getElementById:element,querySelector:element,querySelectorAll:()=>[]},
+    fetch:async(url,options)=>{
+      if(options?.method==='POST'){
+        lastPayload=JSON.parse(options.body);
+        assert.equal(lastPayload.revision,revision);
+        if(fail)return {ok:false,json:async()=>({error:'保存失败，请刷新重试'})};
+        stored=stored.map(t=>({...t,status:lastPayload.task.status}));revision+='-saved';
+      }
+      return {ok:true,json:async()=>({tasks:stored,config:{tags:['BUG'],statuses:['未开始','已完成']},revision})};
+    }});
+  vm.runInContext(fs.readFileSync('static/reports-ui.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('static/app.js','utf8'),context);
+  await new Promise(resolve=>setImmediate(resolve));
+  element('taskDate').value='2026-12-14';element('taskDate').onchange();
+  const checkbox={checked:true,disabled:false,dataset:{complete:'daily-task'},closest(){return this;}};
+  await element('taskView').onchange({target:checkbox});
+  assert.equal(lastPayload.cascade,false);
+  assert.deepEqual(lastPayload.task,{status:'已完成'});
+  assert.equal(stored[0].start,tasks[2].start);
+  assert.equal(stored[0].end,tasks[2].end);
+  assert.match(element('dailyTags').innerHTML,/已完成 1 · 未完成 0/);
+  assert.match(element('taskView').innerHTML,/data-complete="daily-task" checked/);
+  checkbox.checked=false;
+  await element('taskView').onchange({target:checkbox});
+  assert.equal(stored[0].status,'未开始');
+  assert.match(element('dailyTags').innerHTML,/已完成 0 · 未完成 1/);
+  fail=true;checkbox.checked=true;
+  await element('taskView').onchange({target:checkbox});
+  assert.equal(checkbox.checked,false);assert.equal(checkbox.disabled,false);
+  assert.equal(stored[0].status,'未开始');
+  assert.match(element('toast').textContent,/保存失败/);
+});
 test('app renders task and report views and changes report periods without a runtime error',async()=>{
   const elements=new Map();
-  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},addEventListener(){}});return elements.get(id);};
+  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id);};
   const context=vm.createContext({console,Date,Map,Set,Number,String,JSON,TaskReports:R,
-    document:{getElementById:element,querySelector:element},
+    document:{getElementById:element,querySelector:element,querySelectorAll:()=>[]},
     fetch:async()=>({ok:true,json:async()=>({tasks,config:{tags:['BUG'],statuses:['已完成']},revision:'test'})})});
   vm.runInContext(fs.readFileSync('static/reports-ui.js','utf8'),context);
   vm.runInContext(fs.readFileSync('static/app.js','utf8'),context);
@@ -50,4 +101,22 @@ test('app renders task and report views and changes report periods without a run
   assert.match(element('statsView').innerHTML,/半年 OKR 回顾/);
   assert.match(element('statsView').innerHTML,/&gt;/);
   element('navTasks').onclick();assert.equal(element('taskView').hidden,false);
+  element('taskDate').value='2026-12-07';element('taskDate').onchange();
+  assert.match(element('taskView').innerHTML,/修复 BUG/);
+  assert.doesNotMatch(element('taskView').innerHTML,/下周任务/);
+  assert.match(element('metrics').innerHTML,/所选日期开始的任务/);
+  assert.match(element('dailyTags').innerHTML,/BUG/);
+  assert.match(element('dailyTags').innerHTML,/已完成 1 · 未完成 0/);
+  assert.equal(element('dailyTags').hidden,false);
+  element('dailyTags').onclick({target:{closest:selector=>selector==='[data-category]'?{dataset:{category:'0'}}:null}});
+  assert.match(element('taskView').innerHTML,/修复 BUG/);
+  element('nextDay').onclick();assert.equal(element('taskDate').value,'2026-12-08');
+  assert.match(element('taskView').innerHTML,/暂无开始的任务/);
+  assert.match(element('dailyTags').innerHTML,/当天暂无任务分类/);
+  element('prevDay').onclick();assert.equal(element('taskDate').value,'2026-12-07');
+  element('halfMode').onclick();assert.match(element('taskView').innerHTML,/下周任务/);
+  assert.equal(element('dailyTags').hidden,true);
+  element('dailyMode').onclick();assert.doesNotMatch(element('taskView').innerHTML,/下周任务/);
+  element('taskDate').value='2026-12-31';element('taskDate').onchange();
+  element('nextDay').onclick();assert.equal(element('taskDate').value,'2027-01-01');
 });

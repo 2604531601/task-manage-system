@@ -29,12 +29,15 @@
     const period=range(kind,anchor);
     const tasks=all.filter(t=>t.start.slice(0,10)>=period.start && t.start.slice(0,10)<period.end).sort((a,b)=>a.start.localeCompare(b.start)||a.order-b.order);
     const done=tasks.filter(t=>t.status==='已完成');
+    return {period,tasks,done,effort:tasks.reduce((n,t)=>n+t.effort,0),tags:tagSummary(tasks)};
+  }
+  function tagSummary(tasks) {
     const tags=new Map();
     for(const t of tasks) for(const tag of (t.tags.length?t.tags:['未分类'])) {
       const value=tags.get(tag)||{tag,total:0,done:0,effort:0};
       value.total++;value.done+=t.status==='已完成'?1:0;value.effort+=t.effort;tags.set(tag,value);
     }
-    return {period,tasks,done,effort:tasks.reduce((n,t)=>n+t.effort,0),tags:[...tags.values()].sort((a,b)=>b.total-a.total||a.tag.localeCompare(b.tag))};
+    return [...tags.values()].sort((a,b)=>b.total-a.total||a.tag.localeCompare(b.tag));
   }
   function report(summary, kind) {
     const {period,tasks,done,tags,effort}=summary;
@@ -69,7 +72,7 @@
     lines.push('## 风险与需要协助', '- [待补充]', '', '## 下一周期计划', '- [待补充]', '');
     return lines.join('\n');
   }
-  const api={range,shift,summarize,report};
+  const api={range,shift,summarize,report,tagSummary};
   if(typeof module!=='undefined' && module.exports) module.exports=api;
   else root.TaskReports=api;
 })(globalThis);
