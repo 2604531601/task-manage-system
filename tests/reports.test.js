@@ -48,6 +48,21 @@ test('daily category totals count statuses, multiple tags and uncategorized task
   assert.equal(result.find(c=>c.tag==='测试').done,0);
   assert.deepEqual(R.tagSummary([]),[]);
 });
+test('daily plans include start, intermediate and end dates across calendar boundaries',()=>{
+  const spanning={...tasks[0],start:'2026-12-16T09:00',end:'2026-12-18T00:00'};
+  for(const day of ['2026-12-16','2026-12-17','2026-12-18']){
+    assert.deepEqual(R.tasksForDay([spanning],day),[spanning]);
+    assert.equal(R.tagSummary(R.tasksForDay([spanning],day))[0].done,1);
+  }
+  for(const day of ['2026-12-15','2026-12-19'])assert.deepEqual(R.tasksForDay([spanning],day),[]);
+  const year={...spanning,start:'2026-12-31T12:00',end:'2027-01-02T12:00'};
+  assert.equal(R.tasksForDay([year],'2027-01-01').length,1);
+  const leap={...spanning,start:'2028-02-28T12:00',end:'2028-03-01T12:00'};
+  assert.equal(R.tasksForDay([leap],'2028-02-29').length,1);
+  const instant={...spanning,start:'2026-12-16T09:00',end:'2026-12-16T09:00'};
+  assert.equal(R.tasksForDay([instant],'2026-12-16').length,1);
+  assert.equal(R.tasksForDay([instant],'2026-12-17').length,0);
+});
 test('checkbox saves completion, refreshes counts, and rolls back failed saves',async()=>{
   const elements=new Map();
   const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id);};
@@ -104,15 +119,20 @@ test('app renders task and report views and changes report periods without a run
   element('taskDate').value='2026-12-07';element('taskDate').onchange();
   assert.match(element('taskView').innerHTML,/修复 BUG/);
   assert.doesNotMatch(element('taskView').innerHTML,/下周任务/);
-  assert.match(element('metrics').innerHTML,/所选日期开始的任务/);
+  assert.match(element('metrics').innerHTML,/日期范围覆盖当天的任务/);
   assert.match(element('dailyTags').innerHTML,/BUG/);
   assert.match(element('dailyTags').innerHTML,/已完成 1 · 未完成 0/);
   assert.equal(element('dailyTags').hidden,false);
   element('dailyTags').onclick({target:{closest:selector=>selector==='[data-category]'?{dataset:{category:'0'}}:null}});
   assert.match(element('taskView').innerHTML,/修复 BUG/);
   element('nextDay').onclick();assert.equal(element('taskDate').value,'2026-12-08');
-  assert.match(element('taskView').innerHTML,/暂无开始的任务/);
+  assert.match(element('taskView').innerHTML,/修复 BUG/);
+  assert.match(element('taskView').innerHTML,/group-heading">2026-12-08/);
+  assert.match(element('dailyTags').innerHTML,/已完成 1 · 未完成 0/);
+  element('nextDay').onclick();assert.equal(element('taskDate').value,'2026-12-09');
+  assert.match(element('taskView').innerHTML,/暂无计划任务/);
   assert.match(element('dailyTags').innerHTML,/当天暂无任务分类/);
+  element('prevDay').onclick();
   element('prevDay').onclick();assert.equal(element('taskDate').value,'2026-12-07');
   element('halfMode').onclick();assert.match(element('taskView').innerHTML,/下周任务/);
   assert.equal(element('dailyTags').hidden,true);

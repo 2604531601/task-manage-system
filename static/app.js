@@ -27,10 +27,10 @@ function render() {
   $('dailyMode').setAttribute('aria-pressed',taskMode==='day');
   $('halfMode').setAttribute('aria-pressed',taskMode==='half');
   document.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',taskMode==='day' && taskDate===offsetDay(today().slice(0,10),Number(b.dataset.day))));
-  const tasks=data.tasks.filter(t=>taskMode==='day'?t.start.slice(0,10)===taskDate:periodOf(t.start)===current);
+  const tasks=taskMode==='day'?TaskReports.tasksForDay(data.tasks,taskDate):data.tasks.filter(t=>periodOf(t.start)===current);
   const summary=TaskReports.summarize(data.tasks,statsKind,statsAnchor);
   const metricTasks=view==='stats'?summary.tasks:tasks, done=metricTasks.filter(t=>t.status==='已完成').length, effort=metricTasks.reduce((n,t)=>n+t.effort,0);
-  $('metrics').innerHTML=[['任务总数',metricTasks.length,'项',view==='stats'?'所选统计周期的任务':(taskMode==='day'?'所选日期开始的任务':'这半年的所有任务'),'▦'],['已完成',done,'项','每一步进展都值得记录','✓'],['累计工作量',Number(effort.toFixed(2)),'人天','按任务计划工作量累计','◷'],['完成率',metricTasks.length?Math.round(done/metricTasks.length*100):0,'%','持续推进，有条不紊','↗']].map(([title,value,unit,note,icon])=>`<div class="metric"><span class="caption">${title}</span><span class="metric-icon">${icon}</span><div class="value">${value}<small>${unit}</small></div><div class="detail">${note}</div></div>`).join('');
+  $('metrics').innerHTML=[['任务总数',metricTasks.length,'项',view==='stats'?'所选统计周期的任务':(taskMode==='day'?'日期范围覆盖当天的任务':'这半年的所有任务'),'▦'],['已完成',done,'项','每一步进展都值得记录','✓'],['累计工作量',Number(effort.toFixed(2)),'人天','按任务计划工作量累计','◷'],['完成率',metricTasks.length?Math.round(done/metricTasks.length*100):0,'%','持续推进，有条不紊','↗']].map(([title,value,unit,note,icon])=>`<div class="metric"><span class="caption">${title}</span><span class="metric-icon">${icon}</span><div class="value">${value}<small>${unit}</small></div><div class="detail">${note}</div></div>`).join('');
   const tag=$('tagFilter').value,status=$('statusFilter').value;
   $('tagFilter').innerHTML=options(data.config.tags,tag,'全部标签'); $('statusFilter').innerHTML=options(data.config.statuses,status,'全部状态');
   const search=$('search').value.toLowerCase();
@@ -45,10 +45,11 @@ function render() {
   const visible=tasks.filter(t=>(taskMode!=='day'||dailyTag===null||(t.tags.length?t.tags:['未分类']).includes(dailyTag))&&(!tag||t.tags.includes(tag))&&(!status||t.status===status)&&(!search||(t.description+' '+t.notes).toLowerCase().includes(search))).sort((a,b)=>a.start.localeCompare(b.start)||a.order-b.order);
   let html='',day='';
   visible.forEach(t=>{
-    if(t.start.slice(0,10)!==day){day=t.start.slice(0,10);const count=visible.filter(v=>v.start.startsWith(day)).length;html+=`<div class="group-heading">${day}<span>${count} 项任务</span></div>`;}
+    const groupDay=taskMode==='day'?taskDate:t.start.slice(0,10);
+    if(groupDay!==day){day=groupDay;const count=taskMode==='day'?visible.length:visible.filter(v=>v.start.startsWith(day)).length;html+=`<div class="group-heading">${day}<span>${count} 项任务</span></div>`;}
     html+=`<article class="task-row"><input type="checkbox" class="task-complete" data-complete="${esc(t.id)}" ${t.status==='已完成'?'checked':''} aria-label="${esc(t.description)}：标记为已完成"><div class="task-body"><button class="task-title" data-edit="${t.id}">${esc(t.description)}</button><div class="task-meta">${t.tags.map(tag=>`<span class="chip ${tag.toUpperCase()==='BUG'?'bug':''}">${esc(tag)}</span>`).join('')}<span class="date-info">${format(t.start)} → ${format(t.end)} · ${t.effort} 人天</span></div>${t.notes?`<p class="notes">${esc(t.notes)}</p>`:''}</div><span class="status ${t.status==='已完成'?'done':t.status==='进行中'?'progress':''}">${esc(t.status)}</span><button class="row-edit" data-edit="${t.id}">编辑</button></article><div class="insert"><button data-after="${t.id}">＋ 插入任务</button></div>`;
   });
-  $('taskView').innerHTML=html||`<div class="empty"><div class="empty-icon">▤</div><p>${tasks.length?'没有符合筛选条件的任务':(taskMode==='day'?taskDate+' 暂无开始的任务':'这个半年，留给新的计划')}</p><button class="secondary" data-new>＋ 记录第一项任务</button></div>`;
+  $('taskView').innerHTML=html||`<div class="empty"><div class="empty-icon">▤</div><p>${tasks.length?'没有符合筛选条件的任务':(taskMode==='day'?taskDate+' 暂无计划任务':'这个半年，留给新的计划')}</p><button class="secondary" data-new>＋ 记录第一项任务</button></div>`;
   const counts=summary.tags;
   $('statsView').innerHTML=renderReport(summary,statsKind,statsAnchor,esc);
   setView(view);

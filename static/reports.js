@@ -39,6 +39,10 @@
     }
     return [...tags.values()].sort((a,b)=>b.total-a.total||a.tag.localeCompare(b.tag));
   }
+  function tasksForDay(tasks, day) {
+    // Daily plans include both the start date and the displayed end date.
+    return tasks.filter(t=>t.start.slice(0,10)<=day && day<=t.end.slice(0,10));
+  }
   function report(summary, kind) {
     const {period,tasks,done,tags,effort}=summary;
     const number=n=>Number(n.toFixed(2));
@@ -72,7 +76,7 @@
     lines.push('## 风险与需要协助', '- [待补充]', '', '## 下一周期计划', '- [待补充]', '');
     return lines.join('\n');
   }
-  const api={range,shift,summarize,report,tagSummary};
+  const api={range,shift,summarize,report,tagSummary,tasksForDay};
   if(typeof module!=='undefined' && module.exports) module.exports=api;
   else root.TaskReports=api;
 })(globalThis);
