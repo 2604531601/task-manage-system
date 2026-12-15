@@ -40,8 +40,13 @@
     return [...tags.values()].sort((a,b)=>b.total-a.total||a.tag.localeCompare(b.tag));
   }
   function tasksForDay(tasks, day) {
-    // Daily plans include both the start date and the displayed end date.
-    return tasks.filter(t=>t.start.slice(0,10)<=day && day<=t.end.slice(0,10));
+    // Project local wall times onto UTC for calendar math, without DST drift.
+    // Task intervals are [start, end); zero-duration tasks stay on their start day.
+    const dayStart=Date.parse(day+'T00:00:00Z'), dayEnd=dayStart+86400000;
+    return tasks.filter(t=>{
+      const start=Date.parse(t.start+'Z'), end=Date.parse(t.end+'Z');
+      return start===end?t.start.slice(0,10)===day:start<dayEnd && end>dayStart;
+    });
   }
   function report(summary, kind) {
     const {period,tasks,done,tags,effort}=summary;
