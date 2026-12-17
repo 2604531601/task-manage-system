@@ -109,6 +109,47 @@ test('checkbox saves completion, refreshes counts, and rolls back failed saves',
   assert.equal(stored[0].status,'未开始');
   assert.match(element('toast').textContent,/保存失败/);
 });
+test('postpone button shifts one task across the year, prevents double saves and handles failure',async()=>{
+  const elements=new Map();
+  const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id);};
+  const original={...tasks[0],id:'postpone-task',start:'2026-12-31T12:00',end:'2027-01-01T00:00',effort:.5};
+  let stored=[original,{...tasks[2],id:'other'}],revision='initial',fail=false,lastPayload,saves=0,release;
+  const context=vm.createContext({console,Date,Map,Set,Number,String,JSON,TaskReports:R,
+    setTimeout:()=>0,clearTimeout(){},
+    document:{getElementById:element,querySelector:element,querySelectorAll:()=>[]},
+    fetch:async(url,options)=>{
+      if(options?.method==='POST'){
+        saves++;lastPayload=JSON.parse(options.body);
+        assert.equal(lastPayload.revision,revision);
+        await new Promise(resolve=>{release=resolve;});
+        if(fail)return {ok:false,json:async()=>({error:'保存失败，请刷新重试'})};
+        stored=stored.map(t=>t.id===lastPayload.id?{...t,start:lastPayload.task.start,
+          end:new Date(Date.parse(lastPayload.task.start+'Z')+t.effort*86400000).toISOString().slice(0,16)}:t);
+        revision+='-saved';
+      }
+      return {ok:true,json:async()=>({tasks:stored,config:{tags:['BUG'],statuses:['已完成','未开始']},revision})};
+    }});
+  vm.runInContext(fs.readFileSync('static/reports-ui.js','utf8'),context);
+  vm.runInContext(fs.readFileSync('static/app.js','utf8'),context);
+  await new Promise(resolve=>setImmediate(resolve));
+  element('taskDate').value='2026-12-31';element('taskDate').onchange();
+  assert.match(element('taskView').innerHTML,/data-postpone="postpone-task"/);
+  const button={disabled:false,dataset:{postpone:'postpone-task'}};
+  const event={target:{closest:selector=>selector==='[data-postpone]'?button:null}};
+  const saving=element('taskView').onclick(event);
+  assert.equal(button.disabled,true);
+  await element('taskView').onclick(event);assert.equal(saves,1);
+  release();await saving;
+  assert.deepEqual(lastPayload.task,{start:'2027-01-01T12:00'});assert.equal(lastPayload.cascade,false);
+  assert.equal(stored[0].end,'2027-01-02T00:00');
+  assert.equal(stored[0].status,original.status);assert.equal(stored[0].effort,original.effort);
+  assert.equal(stored[1].start,tasks[2].start);assert.equal(button.disabled,false);
+  assert.match(element('taskView').innerHTML,/暂无计划任务/);
+  element('nextDay').onclick();assert.match(element('taskView').innerHTML,/修复 BUG/);
+  fail=true;const failed=element('taskView').onclick(event);release();await failed;
+  assert.equal(stored[0].start,'2027-01-01T12:00');assert.equal(button.disabled,false);
+  assert.match(element('toast').textContent,/保存失败/);
+});
 test('app renders task and report views and changes report periods without a runtime error',async()=>{
   const elements=new Map();
   const element=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',hidden:false,classList:{toggle(){}},setAttribute(){},addEventListener(){}});return elements.get(id);};

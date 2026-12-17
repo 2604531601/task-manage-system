@@ -47,7 +47,7 @@ function render() {
   visible.forEach(t=>{
     const groupDay=taskMode==='day'?taskDate:t.start.slice(0,10);
     if(groupDay!==day){day=groupDay;const count=taskMode==='day'?visible.length:visible.filter(v=>v.start.startsWith(day)).length;html+=`<div class="group-heading">${day}<span>${count} 项任务</span></div>`;}
-    html+=`<article class="task-row"><input type="checkbox" class="task-complete" data-complete="${esc(t.id)}" ${t.status==='已完成'?'checked':''} aria-label="${esc(t.description)}：标记为已完成"><div class="task-body"><button class="task-title" data-edit="${t.id}">${esc(t.description)}</button><div class="task-meta">${t.tags.map(tag=>`<span class="chip ${tag.toUpperCase()==='BUG'?'bug':''}">${esc(tag)}</span>`).join('')}<span class="date-info">${format(t.start)} → ${format(t.end)} · ${t.effort} 人天</span></div>${t.notes?`<p class="notes">${esc(t.notes)}</p>`:''}</div><span class="status ${t.status==='已完成'?'done':t.status==='进行中'?'progress':''}">${esc(t.status)}</span><button class="row-edit" data-edit="${t.id}">编辑</button></article><div class="insert"><button data-after="${t.id}">＋ 插入任务</button></div>`;
+    html+=`<article class="task-row"><input type="checkbox" class="task-complete" data-complete="${esc(t.id)}" ${t.status==='已完成'?'checked':''} aria-label="${esc(t.description)}：标记为已完成"><div class="task-body"><button class="task-title" data-edit="${t.id}">${esc(t.description)}</button><div class="task-meta">${t.tags.map(tag=>`<span class="chip ${tag.toUpperCase()==='BUG'?'bug':''}">${esc(tag)}</span>`).join('')}<span class="date-info">${format(t.start)} → ${format(t.end)} · ${t.effort} 人天</span></div>${t.notes?`<p class="notes">${esc(t.notes)}</p>`:''}</div><span class="status ${t.status==='已完成'?'done':t.status==='进行中'?'progress':''}">${esc(t.status)}</span><button type="button" class="postpone-task secondary" data-postpone="${esc(t.id)}" aria-label="${esc(t.description)}：延期一天">延期一天</button><button class="row-edit" data-edit="${t.id}">编辑</button></article><div class="insert"><button data-after="${t.id}">＋ 插入任务</button></div>`;
   });
   $('taskView').innerHTML=html||`<div class="empty"><div class="empty-icon">▤</div><p>${tasks.length?'没有符合筛选条件的任务':(taskMode==='day'?taskDate+' 暂无计划任务':'这个半年，留给新的计划')}</p><button class="secondary" data-new>＋ 记录第一项任务</button></div>`;
   const counts=summary.tags;
@@ -92,7 +92,18 @@ $('taskView').onchange=async e=>{
   }catch(error){checkbox.checked=wasDone;toast(error.message);}
   finally{pending=false;checkbox.disabled=false;}
 };
-$('taskView').onclick=e=>{const edit=e.target.closest('[data-edit]'),insert=e.target.closest('[data-after]');if(edit)openEditor(edit.dataset.edit);else if(insert)openEditor(null,insert.dataset.after);else if(e.target.closest('[data-new]'))openEditor();};
+async function postponeTask(button){
+  if(pending)return;
+  const task=data.tasks.find(t=>t.id===button.dataset.postpone);if(!task)return;
+  pending=true;button.disabled=true;
+  try{
+    const start=offsetDay(task.start.slice(0,10),1)+task.start.slice(10);
+    data=await api({action:'update',id:task.id,task:{start},cascade:false});
+    render();toast('任务已延期一天，开始和结束时间已顺延');
+  }catch(error){toast(error.message);}
+  finally{pending=false;button.disabled=false;}
+}
+$('taskView').onclick=e=>{const postpone=e.target.closest('[data-postpone]');if(postpone)return postponeTask(postpone);const edit=e.target.closest('[data-edit]'),insert=e.target.closest('[data-after]');if(edit)openEditor(edit.dataset.edit);else if(insert)openEditor(null,insert.dataset.after);else if(e.target.closest('[data-new]'))openEditor();};
 for(const id of ['search','tagFilter','statusFilter']) $(id).addEventListener(id==='search'?'input':'change',()=>{if(id==='tagFilter')dailyTag=null;render();});
 $('period').onchange=()=>{current=$('period').value;render();};
 function shiftPeriod(n){let y=Number(current.slice(0,4)),h=Number(current.slice(-1))+n;if(h===0){h=2;y--;}if(h===3){h=1;y++;}current=`${y}-H${h}`;render();}
